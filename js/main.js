@@ -28,7 +28,53 @@ garden.start();
 window.__garden = garden;
 
 let recognizer = null;
+let initPromise = null;
 let hintTimer = 0;
+
+function createRecognizer() {
+  if (!recognizer) {
+    recognizer = new GestureRecognizer({
+      video: el.video,
+      overlay: el.overlay,
+      onGesture: handleGesture,
+      onStatus: (text) => { el.status.textContent = text; }
+    });
+  }
+  return recognizer;
+}
+
+// 单例 promise：预热、点击、重试共用同一个初始化过程。
+function warmupModel({ force = false } = {}) {
+  if (!force && navigator.connection && navigator.connection.saveData) return null;
+  if (!initPromise) {
+    initPromise = createRecognizer()
+      .init()
+      .catch((err) => {
+        initPromise = null;
+        throw err;
+      });
+  }
+  return initPromise;
+}
+
+function scheduleWarmup() {
+  const run = () => {
+    const promise = warmupModel();
+    if (promise) promise.catch((err) => console.warn("[main] background warmup failed:", err));
+  };
+  if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: 3000 });
+  else setTimeout(run, 1500);
+}
+
+if (document.readyState === "complete") scheduleWarmup();
+else window.addEventListener("load", scheduleWarmup, { once: true });
+
+for (const event of ["pointerenter", "focus"]) {
+  el.btnStart.addEventListener(event, () => {
+    const promise = warmupModel();
+    if (promise) promise.catch(() => {});
+  }, { once: true });
+}
 
 const GESTURE_FEEDBACK = {
   open: { state: "bloom", text: "光子绽放" },
@@ -76,19 +122,25 @@ async function startCamera() {
   setGuideError("正在向系统请求摄像头权限，请在弹窗中点击「允许」。", true);
 
   let stream;
+  let modelPromise = null;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw Object.assign(new Error("mediaDevices unavailable"), { name: "NotSupportedError" });
     }
     // 必须在用户点击的同步调用栈内发起，否则浏览器可能不弹授权框
+    const streamPromise = navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    // 摄像头授权与模型下载并行：预热可能已在空闲时开始
+    modelPromise = warmupModel({ force: true });
+    modelPromise.catch(() => {});
     stream = await Promise.race([
-      navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false
-      }),
+      streamPromise,
       new Promise((_, reject) => setTimeout(() => {
         const e = new Error("camera request timeout");
         e.name = "TimeoutError";
+        streamPromise.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
         reject(e);
       }, 12000))
     ]);
@@ -120,14 +172,9 @@ async function startCamera() {
   el.loading.hidden = false;
   el.loadingText.textContent = "正在加载手势识别模型…";
   try {
-    recognizer = new GestureRecognizer({
-      video: el.video,
-      overlay: el.overlay,
-      onGesture: handleGesture,
-      onStatus: (text) => { el.status.textContent = text; }
-    });
-    await recognizer.init();
-    await recognizer.attachStream(stream);
+    await modelPromise;
+    const activeRecognizer = createRecognizer();
+    await activeRecognizer.attachStream(stream);
     recognizer.resizeOverlay();
 
     el.guide.classList.add("hidden");

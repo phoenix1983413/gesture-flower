@@ -1,6 +1,17 @@
-const TASKS_VISION_ESM = new URL("../vendor/mediapipe/vision_bundle.js", import.meta.url).href;
-const TASKS_VISION_WASM = new URL("../vendor/mediapipe/wasm", import.meta.url).href;
-const HAND_MODEL = new URL("../vendor/hand_landmarker.wasm", import.meta.url).href;
+// 大文件优先走带 gzip/Brotli 的 jsDelivr（实测传输量减少约 74%）。
+// VERSION 必须固定到资源未变化的 commit；vendor 资源更新后同步改这里。
+const CDN_ASSET_BASE = "https://cdn.jsdelivr.net/gh/phoenix1983413/gesture-flower@4a3f7c074f8f9e2e91311488948d462d990bd561/vendor/";
+const LOCAL_ASSET_BASE = new URL("../vendor/", import.meta.url).href;
+
+function assetUrls(base) {
+  return {
+    bundle: new URL("mediapipe/vision_bundle.js", base).href,
+    wasm: new URL("mediapipe/wasm", base).href,
+    model: new URL("hand_landmarker.wasm", base).href
+  };
+}
+
+const ASSET_SOURCES = [assetUrls(CDN_ASSET_BASE), assetUrls(LOCAL_ASSET_BASE)];
 
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -44,13 +55,27 @@ export class GestureRecognizer {
   }
 
   async init() {
-    const visionModule = await import(/* @vite-ignore */ TASKS_VISION_ESM);
+    let lastError;
+    for (const source of ASSET_SOURCES) {
+      try {
+        await this._initFrom(source);
+        return;
+      } catch (err) {
+        lastError = err;
+        console.warn("[gesture] init failed for", source.bundle, err);
+      }
+    }
+    throw lastError;
+  }
+
+  async _initFrom(source) {
+    const visionModule = await import(/* @vite-ignore */ source.bundle);
     const { FilesetResolver, HandLandmarker } = visionModule;
-    const vision = await FilesetResolver.forVisionTasks(TASKS_VISION_WASM);
-    this.landmarker = await HandLandmarker.createFromOptions(vision, {
+    const vision = await FilesetResolver.forVisionTasks(source.wasm);
+    const options = (delegate) => ({
       baseOptions: {
-        modelAssetPath: HAND_MODEL,
-        delegate: "GPU"
+        modelAssetPath: source.model,
+        delegate
       },
       runningMode: "VIDEO",
       numHands: 1,
@@ -58,6 +83,17 @@ export class GestureRecognizer {
       minHandPresenceConfidence: 0.5,
       minTrackingConfidence: 0.5
     });
+
+    // 先探测 WebGL2，避免在不支持 GPU 的设备上先失败再重试导致资源重复下载。
+    const webgl2 = !!document.createElement("canvas").getContext("webgl2");
+    const preferred = webgl2 ? "GPU" : "CPU";
+    try {
+      this.landmarker = await HandLandmarker.createFromOptions(vision, options(preferred));
+    } catch (err) {
+      if (preferred !== "GPU") throw err;
+      console.warn("[gesture] GPU delegate unavailable, retrying with CPU:", err);
+      this.landmarker = await HandLandmarker.createFromOptions(vision, options("CPU"));
+    }
   }
 
   async attachStream(stream) {
