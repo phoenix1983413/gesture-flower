@@ -43,6 +43,20 @@ html, body { background: #050d16; }
 .title-line { font-size: 26px; font-weight: 600; letter-spacing: 0.16em; color: #e8fbff; text-shadow: 0 0 24px rgba(80, 230, 255, 0.5); }
 .subtitle-line { font-size: 13px; letter-spacing: 0.28em; color: var(--ink-soft); }
 
+.back-link {
+  position: absolute;
+  top: 44px;
+  right: 52px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+}
+.back-link:hover { color: var(--accent); border-color: var(--accent); }
+
 .hint {
   position: absolute;
   top: 132px;
