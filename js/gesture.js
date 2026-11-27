@@ -38,12 +38,14 @@ function dist2(a, b) {
 }
 
 export class GestureRecognizer {
-  constructor({ video, overlay, onGesture, onStatus }) {
+  constructor({ video, overlay, onGesture, onStatus, onPoint }) {
     this.video = video;
     this.overlay = overlay;
     this.ctx = overlay.getContext("2d");
     this.onGesture = onGesture;
     this.onStatus = onStatus || (() => {});
+    // 可选：掌心归一化坐标（已镜像），用于把烟花反投影到 3D 空间。
+    this.onPoint = onPoint || null;
 
     this.landmarker = null;
     this.running = false;
@@ -139,6 +141,12 @@ export class GestureRecognizer {
       this._resetCandidate();
       this.onStatus("未检测到手");
       return;
+    }
+
+    // 掌心（9 号关键点）作为烟花锚点；画面做过镜像，所以 x 取 1 - x。
+    if (this.onPoint) {
+      const palm = landmarks[9] || landmarks[0];
+      this.onPoint(1 - palm.x, palm.y);
     }
 
     const gesture = this._classify(landmarks);

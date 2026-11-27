@@ -1,11 +1,12 @@
 # 光子花园 · Gesture Flower
 
-用手势唤醒一束光：张开手掌绽放、握紧拳头散落、竖起大拇指生长。另有圣诞特别版「圣诞光子树」：张掌点亮彩灯、握拳摇落雪花、竖拇指让树生长。基于 Three.js GPU 粒子与 MediaPipe 手部关键点识别，**画面全部在本地浏览器处理，不上传、不保存**。
+用手势唤醒一束光：张开手掌绽放、握紧拳头散落、竖起大拇指生长。另有圣诞特别版「圣诞光子树」与「圣诞花环烟花」：后者用 10400 个光子粒子 + UnrealBloom 辉光做巨型花环，张掌炸开烟花、握拳聚拢能量球、竖拇指召唤星雨与 MERRY CHRISTMAS 祝福。基于 Three.js GPU 粒子与 MediaPipe 手部关键点识别，**画面全部在本地浏览器处理，不上传、不保存**。
 
 ## 在线地址
 
 - 光子花园：https://phoenix1983413.github.io/gesture-flower/
 - 圣诞光子树：https://phoenix1983413.github.io/gesture-flower/christmas.html
+- 圣诞花环烟花：https://phoenix1983413.github.io/gesture-flower/fireworks.html
 
 ## 使用方式
 
@@ -19,14 +20,20 @@
 .
 ├── index.html           # 光子花园页面结构、importmap
 ├── christmas.html       # 圣诞光子树页面
+├── fireworks.html       # 圣诞花环烟花页面
 ├── style.css            # 深色科幻夜幕主题
 ├── christmas.css        # 圣诞暖金 / 红绿主题
+├── fireworks.css        # 烟花页星空主题
 ├── js/
 │   ├── main.js          # 光子花园链路串联、摄像头授权、按钮兜底
 │   ├── flower.js        # Three.js 3 万粒子花 + 状态机 + 后期处理
 │   ├── christmas-main.js# 圣诞页链路串联（复用同一授权流程）
 │   ├── christmas-tree.js# 3 万粒子光树 + 彩灯 / 星星 / 雪花状态机
-│   └── gesture.js       # MediaPipe 21 关键点 + 三手势几何判定 + 防抖
+│   ├── fireworks.html   # 圣诞花环烟花页面
+│   ├── fireworks.css    # 烟花页深色星空主题
+│   ├── fireworks.js     # 10400 光子 + 三层花环 + 蓄力/绽放/星雨 + UnrealBloom
+│   ├── fireworks-main.js# 烟花页链路串联（含辉光开关）
+│   └── gesture.js       # MediaPipe 21 关键点 + 三手势几何判定 + 防抖 + 掌心坐标
 ├── vendor/             # 本地化依赖（无外网运行时依赖）
 │   ├── hand_landmarker.wasm        # MediaPipe 手部关键点模型（7.8MB）
 │   ├── mediapipe/                  # Tasks Vision ESM + WASM
