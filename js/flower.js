@@ -215,8 +215,11 @@ void main() {
   ) * 0.014 * breathe;
 
   if (uGrow < 0.999) {
-    float d = aSeed.z;
-    float k = smoothstep(d, d + 0.34, uGrow);
+    // 把种子延迟压缩到 [0, 1-窗口]，确保 d+窗口 ≤ 1：uGrow→1 时所有粒子 k→1，
+    // 否则 d∈[0.5,0.98] 的花瓣/花蕊在终点 k<1 会滞留在地面形成残留光柱。
+    const float GROW_WINDOW = 0.34;
+    float d = aSeed.z * (1.0 - GROW_WINDOW);
+    float k = smoothstep(d, d + GROW_WINDOW, uGrow);
     float ang = uTime * 2.0 + ph;
     vec3 ground = vec3(sin(ang) * 0.22 * (1.0 - k), 0.0, cos(ang) * 0.22 * (1.0 - k));
     target = mix(ground, target, k);
