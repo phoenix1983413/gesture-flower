@@ -123,6 +123,8 @@ async function startCamera() {
 
   let stream;
   let modelPromise = null;
+  let cameraTimer = 0;
+  let cameraAcquired = false;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw Object.assign(new Error("mediaDevices unavailable"), { name: "NotSupportedError" });
@@ -137,14 +139,20 @@ async function startCamera() {
     modelPromise.catch(() => {});
     stream = await Promise.race([
       streamPromise,
-      new Promise((_, reject) => setTimeout(() => {
-        const e = new Error("camera request timeout");
-        e.name = "TimeoutError";
-        streamPromise.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
-        reject(e);
-      }, 12000))
+      new Promise((_, reject) => {
+        cameraTimer = setTimeout(() => {
+          if (cameraAcquired) return;
+          const e = new Error("camera request timeout");
+          e.name = "TimeoutError";
+          streamPromise.then((s) => s.getTracks().forEach((t) => t.stop())).catch(() => {});
+          reject(e);
+        }, 12000);
+      })
     ]);
+    cameraAcquired = true;
+    clearTimeout(cameraTimer);
   } catch (err) {
+    clearTimeout(cameraTimer);
     el.btnStart.disabled = false;
     el.btnManual.disabled = false;
     console.warn("[main] camera request failed:", err.name, err.message);
