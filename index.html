@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>光子花园 · 手势唤醒一束光</title>
+  <meta name="description" content="用手势唤醒一束光：张开手掌绽放、握拳散落、竖拇指生长。画面本地处理，不上传。">
+  <link rel="icon" href="./favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene"></canvas>
+
+    <div id="stage-title" class="stage-title">
+      <span class="title-line">光子花园</span>
+      <span class="subtitle-line">一个手势，编织一束光</span>
+    </div>
+
+    <div id="hint" class="hint" aria-live="polite"></div>
+
+    <div id="camera-panel" class="camera-panel" data-state="idle">
+      <video id="camera" playsinline muted autoplay></video>
+      <canvas id="overlay"></canvas>
+      <div id="camera-status" class="camera-status">等待手势</div>
+      <div class="camera-corner camera-corner-tl"></div>
+      <div class="camera-corner camera-corner-tr"></div>
+      <div class="camera-corner camera-corner-bl"></div>
+      <div class="camera-corner camera-corner-br"></div>
+    </div>
+
+    <div id="gesture-legend" class="gesture-legend">
+      <div class="legend-item"><span class="legend-dot dot-bloom"></span><span>张掌 · 绽放</span></div>
+      <div class="legend-item"><span class="legend-dot dot-fall"></span><span>握拳 · 掉落</span></div>
+      <div class="legend-item"><span class="legend-dot dot-grow"></span><span>竖拇指 · 生长</span></div>
+    </div>
+
+    <div id="guide" class="guide">
+      <div class="guide-card">
+        <h1>用手势，让一束光在暗夜里绽放</h1>
+        <p class="guide-desc">请允许使用摄像头。画面仅在本机处理，不会上传或保存。</p>
+
+        <div class="gesture-cards">
+          <div class="gesture-card">
+            <div class="gesture-icon icon-open">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <path d="M20 38V20a3 3 0 0 1 6 0v14V15a3 3 0 0 1 6 0v19V17a3 3 0 0 1 6 0v17V21a3 3 0 0 1 6 0v18c0 9-6 15-15 15h-3c-6 0-9-3-12-8l-6-10a3 3 0 0 1 5-3l7 8z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h2>张开手掌</h2>
+            <p>花苞逐瓣绽放</p>
+          </div>
+          <div class="gesture-card">
+            <div class="gesture-icon icon-fist">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <path d="M18 32a14 14 0 0 1 28 0v9c0 7-5 12-12 12h-4c-7 0-12-5-12-12v-9z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                <path d="M18 33h28M22 27v6M28 24v9M34 24v9M40 27v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h2>握紧拳头</h2>
+            <p>花瓣旋转飘落</p>
+          </div>
+          <div class="gesture-card">
+            <div class="gesture-icon icon-raise">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <path d="M10 33h8v23h-8a3 3 0 0 1-3-3V36a3 3 0 0 1 3-3z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                <path d="M20 33V16a4 4 0 0 1 8 0v17h9a4 4 0 0 1 4 5l-3 12a5 5 0 0 1-5 4H20V33z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h2>竖起大拇指</h2>
+            <p>新芽破土生长</p>
+          </div>
+        </div>
+
+        <div id="guide-actions" class="guide-actions">
+          <button id="btn-start" class="btn btn-primary" type="button">开启摄像头</button>
+          <button id="btn-popout" class="btn btn-ghost" type="button" hidden>在新窗口打开并授权</button>
+          <button id="btn-manual" class="btn btn-ghost" type="button">不用摄像头，用按钮体验</button>
+        </div>
+        <p id="guide-error" class="guide-error" role="alert"></p>
+      </div>
+    </div>
+
+    <div id="manual-panel" class="manual-panel" hidden>
+      <button type="button" data-gesture="open">张掌 · 绽放</button>
+      <button type="button" data-gesture="close">握拳 · 掉落</button>
+      <button type="button" data-gesture="raise">竖拇指 · 生长</button>
+      <button type="button" id="btn-reset">重新开始</button>
+    </div>
+
+    <div id="loading" class="loading" hidden>
+      <span class="spinner"></span>
+      <span id="loading-text">正在点亮光场…</span>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
