@@ -65,5 +65,6 @@ python3 -m http.server 8899 --bind 127.0.0.1
 - **旧版多页站点**：依赖已本地化到 `vendor/` 作为回退；运行时大文件优先走固定 commit 的 jsDelivr（gzip/Brotli，传输量减少约 74%），失败自动回退本地。修改 `vendor/` 后需同步更新 `js/gesture.js` 顶部的 commit SHA。
 - **单文件版**：策略相反，**优先同源 `./vendor/`**（`vendor/three/` 与 `vendor/mediapipe-hands/`），只有检测到本地目录缺失才回退 CDN，因此线上零外网依赖、离线可用。`vendor/mediapipe-hands/` 下的 `*.data.js` / `*.tflite.js` / `*.binarypb.js` 是同名资源的别名，用于兼容只放行 `.js` 扩展名的静态服务，请勿删除。
 - `.nojekyll` 确保带下划线的路径与二进制文件原样发布。
+- 单文件版首次需下载约 12MB 本地模型资源，国内访问 GitHub Pages 可能较慢；页面会显示「已等待 N 秒」的进度、超时放宽到 180 秒，并提供「继续等待」入口。等待期间可随时切「静态演示」，或把 HTML + `vendor/` 放到本地 localhost 直接打开。
 
 > 部署仓库：https://github.com/phoenix1983413/gesture-flower

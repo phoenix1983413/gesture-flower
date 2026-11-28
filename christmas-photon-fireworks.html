@@ -1224,26 +1224,39 @@ async function bootStart(){
   $('modeBadge').textContent='摄像头已连接 · 模型加载中';setFx('等待手势');
   setDetectText('模型加载中…','pending');setCamHint('loading');
   showBoot(window.__LOCAL_ASSETS__
-    ?'摄像头已连接，正在从本地 vendor 加载手势模型（通常 1–3 秒）…'
+    ?'摄像头已连接，正在加载手势模型（约 12MB 本地资源）…'
     :'摄像头已连接，正在从 CDN 加载手势模型（首次约 10–40 秒）…',null,[
     {label:'改用静态演示',onClick:()=>startDemo(true)}
   ]);
+  // 慢网络可见进度：GitHub Pages 在国内首次下载 10MB+ 资源可能耗时数分钟。
+  // 45 秒硬超时会把「还在下载」误判成失败，这里放宽到 180 秒并持续显示已等待秒数。
+  let waited=0;
+  const ticker=setInterval(()=>{
+    if(bootState!=='loading'){clearInterval(ticker);return;}
+    waited+=5;
+    showBoot('正在下载手势模型资源…已等待 '+waited+' 秒（约 12MB，网络较慢时请耐心等待）',null,[
+      {label:'改用静态演示',onClick:()=>startDemo(true)}
+    ]);
+  },5000);
   try{
     await ensureHandsScript();
     gest=new GestureDetector($('cam'),$('lm'),handleHands);
-    await withTimeout(gest.init(),45000,'模型加载超时，可点「重试加载模型」');
+    await withTimeout(gest.init(),180000,'模型加载超时');
     await gest.start(s);
+    clearInterval(ticker);
     bootState='ready';
     $('modeBadge').textContent='手势追踪中';setFx('等待手势');
     showBoot('手势追踪已就绪，可以用手势放烟花了','ok');
     setTimeout(()=>{if(bootState==='ready')hideBoot();},2400);
   }catch(e){
+    clearInterval(ticker);
     bootState='model-failed';
     if(gest){gest.stop();}
     $('modeBadge').textContent='摄像头已连接 · 模型未就绪';setFx('模型未就绪');
     setDetectText('模型未就绪','pending');setCamHint('error');
     const diag=await diagnoseVendorAssets();
-    showBoot('手势模型加载失败：'+e.message+'。'+(diag?diag+'。':'')+'摄像头保持开启，可重试或改用静态演示。','warn',[
+    showBoot('手势模型尚未就绪：'+e.message+'。'+(diag?diag+'。':'')+'资源可能仍在下载，点「继续等待」可接着等，无需重新加载。','warn',[
+      {label:'继续等待',onClick:waitMore},
       {label:'重试加载模型',onClick:retryModel},
       {label:'重新连接摄像头',onClick:()=>{stopStream();bootStart();}},
       {label:'改用静态演示',onClick:()=>startDemo(true)}
@@ -1260,7 +1273,7 @@ async function retryModel(){
   try{
     await ensureHandsScript();
     if(!gest)gest=new GestureDetector($('cam'),$('lm'),handleHands);
-    await withTimeout(gest.init(),45000,'模型加载超时，可点「重试加载模型」');
+    await withTimeout(gest.init(),180000,'模型加载超时');
     await gest.start(stream);
     bootState='ready';
     $('modeBadge').textContent='手势追踪中';setFx('等待手势');
@@ -1271,8 +1284,33 @@ async function retryModel(){
     setCamHint('error');
     const diag=await diagnoseVendorAssets();
     showBoot('仍无法加载手势模型：'+e.message+'。'+(diag?diag+'。':''),'warn',[
+      {label:'继续等待',onClick:waitMore},
       {label:'再试一次',onClick:retryModel},
       {label:'重新连接摄像头',onClick:()=>{stopStream();bootStart();}},
+      {label:'改用静态演示',onClick:()=>startDemo(true)}
+    ]);
+  }
+}
+
+/* 超时后资源往往仍在下载：gest.init() 是单例 promise，继续等待不会重复发起请求 */
+async function waitMore(){
+  if(!stream){bootStart();return;}
+  if(bootState==='loading')return;
+  bootState='loading';
+  showBoot('继续等待模型下载完成…',null,[{label:'改用静态演示',onClick:()=>startDemo(true)}]);
+  try{
+    await withTimeout(gest.init(),180000,'模型仍未就绪');
+    await gest.start(stream);
+    bootState='ready';
+    $('modeBadge').textContent='手势追踪中';setFx('等待手势');
+    showBoot('手势追踪已就绪','ok');
+    setTimeout(()=>{if(bootState==='ready')hideBoot();},2400);
+  }catch(e){
+    bootState='model-failed';
+    setCamHint('error');
+    showBoot('模型仍未就绪：'+e.message+'。可继续等待或改用静态演示。','warn',[
+      {label:'继续等待',onClick:waitMore},
+      {label:'重试加载模型',onClick:retryModel},
       {label:'改用静态演示',onClick:()=>startDemo(true)}
     ]);
   }
