@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>圣诞光子烟花 · 手势互动</title>
+<meta name="description" content="MediaPipe Hands + Three.js GPU 粒子圣诞烟花；依赖优先同源 vendor（可完全离线），缺失时自动回退 CDN。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%8E%81%3C/text%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   样式模块：深蓝夜空 + 圣诞树剪影 + 玻璃拟态 UI
+   ============================================================ */
+:root{
+  --red:#D82626; --green:#009944; --gold:#FFD700; --ice:#B8E4FF;
+  --ink:#f4f7ff; --soft:#aab8cf; --panel:rgba(10,16,32,.82);
+  --border:rgba(184,228,255,.26);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#040816;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+#app{position:relative;width:100vw;height:100vh;transform:translate(0,0)}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+#backdrop{position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(120% 85% at 50% 105%,#0d2340 0%,#08152b 42%,#040816 78%)}
+#tree{position:absolute;left:50%;bottom:-2%;width:min(56vw,620px);transform:translateX(-50%);
+  opacity:.13;filter:drop-shadow(0 0 24px rgba(0,153,68,.5))}
+.title{position:absolute;top:22px;left:26px;pointer-events:none;user-select:none}
+.title b{display:block;font-size:20px;letter-spacing:.18em;color:#fff4cf;text-shadow:0 0 20px rgba(255,215,0,.45)}
+.title span{font-size:12px;letter-spacing:.12em;color:var(--soft)}
+.badge{position:absolute;top:22px;right:26px;font-size:11px;letter-spacing:.08em;color:var(--soft);
+  border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:rgba(8,14,28,.6)}
+
+/* 摄像头预览 */
+#camWrap{position:absolute;top:64px;right:26px;width:214px;height:160px;border-radius:14px;overflow:hidden;
+  border:1px solid var(--border);background:#08101f;box-shadow:0 10px 32px rgba(0,0,0,.45)}
+/* 只镜像视频：关键点画布不镜像。
+   _draw 里已用 (1-x) 做水平翻转，两层同时镜像会让骨架画到反侧、看起来像「识别错位」 */
+#camWrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#camWrap canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#camWrap canvas{pointer-events:none}
+#camTag{position:absolute;left:8px;bottom:6px;font-size:10px;color:#fff;background:rgba(0,0,0,.45);
+  padding:2px 7px;border-radius:8px;z-index:4}
+/* 未检测到手时的取景引导层：遮罩必须够淡，否则用户看不清自己的手到底有没有进画面 */
+#camHint{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;
+  align-items:center;justify-content:flex-start;gap:5px;text-align:center;padding:7px 6px;
+  background:linear-gradient(180deg,rgba(4,8,22,.6),rgba(4,8,22,.14) 42%,rgba(4,8,22,.14) 62%,rgba(4,8,22,.55))}
+#camHint .ch-title{font-size:12px;letter-spacing:.14em;color:#ffcf8a;
+  text-shadow:0 1px 7px rgba(0,0,0,.98),0 0 14px rgba(255,180,80,.7);animation:chPulse 2.2s ease-in-out infinite}
+#camHint .ch-body{font-size:10px;line-height:1.65;color:#eaf4ff;
+  text-shadow:0 1px 6px rgba(0,0,0,.98)}
+#camHint.dark .ch-body{color:#ffd2a1}
+@keyframes chPulse{0%,100%{opacity:.72}50%{opacity:1}}
+/* 虚线框内的手掌示意：把「手该长什么样、放在哪」画出来，而不只是文字 */
+#camFrame{position:absolute;inset:14% 21%;z-index:2;border:1.5px dashed rgba(184,228,255,.85);
+  border-radius:12px;pointer-events:none;
+  box-shadow:0 0 22px rgba(184,228,255,.22),inset 0 0 20px rgba(184,228,255,.07)}
+#camFrame .handGhost{position:absolute;width:44%;height:60%;left:28%;top:17%;
+  fill:rgba(184,228,255,.10);stroke:rgba(224,244,255,.78);stroke-width:2.4;
+  stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px rgba(120,200,255,.35))}
+#camFrame .frameTip{position:absolute;bottom:4px;left:0;right:0;text-align:center;
+  font-size:9px;letter-spacing:.06em;color:rgba(222,242,255,.95);text-shadow:0 1px 5px #000}
+#camFrame.alert{border-color:rgba(255,196,120,.95);box-shadow:0 0 24px rgba(255,170,80,.42)}
+#camFrame.alert .handGhost{stroke:rgba(255,206,140,.95);fill:rgba(255,190,110,.14);
+  animation:chPulse 1.1s ease-in-out infinite}
+#camFrame.alert .frameTip{color:#ffd9a8}
+
+/* 控制面板 */
+#panel{position:absolute;left:26px;bottom:24px;width:262px;max-height:calc(100vh - 120px);overflow:auto;
+  background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:14px 14px 12px;
+  backdrop-filter:blur(12px);box-shadow:0 16px 48px rgba(0,0,0,.5)}
+#panel h3{margin:0 0 10px;font-size:13px;letter-spacing:.12em;color:var(--gold)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;font-size:11px;color:var(--soft)}
+.row .val{color:var(--ice);font-variant-numeric:tabular-nums;max-width:140px;text-align:right}
+.row .val.ok{color:#8dffb8}.row .val.missing{color:#ffcf8a}.row .val.pending{color:#aab8cf}
+.row .val.warnlow{color:#ff9a9a}
+.row input[type=range]{width:118px;accent-color:var(--gold)}
+button{border:1px solid var(--border);background:rgba(20,32,56,.8);color:var(--ink);border-radius:9px;
+  padding:7px 10px;font-size:11px;cursor:pointer;transition:.15s}
+button:hover{border-color:var(--gold);background:rgba(40,56,88,.9)}
+button.on{background:rgba(255,215,0,.16);border-color:var(--gold);color:#fff2b8}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.legend{margin-top:11px;padding-top:9px;border-top:1px dashed var(--border);font-size:10px;line-height:1.75;color:var(--soft)}
+.legend i{font-style:normal;color:var(--gold)}
+
+/* 蓄力条 */
+#chargeBox{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);width:min(360px,72vw);
+  text-align:center;pointer-events:none}
+#chargeLabel{font-size:12px;letter-spacing:.16em;color:#fff;text-shadow:0 0 14px rgba(255,215,0,.7);margin-bottom:6px}
+#chargeTrack{height:9px;border-radius:6px;background:rgba(255,255,255,.12);border:1px solid var(--border);overflow:hidden}
+#chargeFill{height:100%;width:0;background:linear-gradient(90deg,var(--green),var(--gold),var(--red));
+  box-shadow:0 0 16px rgba(255,215,0,.8);transition:width .06s linear}
+
+/* 启动弹窗 */
+#gate{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 40%,rgba(10,24,48,.75),rgba(3,6,16,.94));backdrop-filter:blur(8px)}
+.card{width:min(680px,92vw);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border);
+  border-radius:22px;padding:30px 34px;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,.6)}
+.card h1{margin:0 0 8px;font-size:25px;letter-spacing:.08em;color:#fff3c4;text-shadow:0 0 26px rgba(255,215,0,.4)}
+.card p{margin:0 0 18px;font-size:12px;color:var(--soft);line-height:1.8}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;text-align:left;margin-bottom:18px}
+.gi{background:rgba(24,36,60,.72);border:1px solid var(--border);border-radius:11px;padding:9px 11px;font-size:11px;color:var(--soft)}
+.gi b{display:block;color:var(--ice);font-size:12px;margin-bottom:2px}
+.card .btns{grid-template-columns:1fr 1fr}
+.primary{background:linear-gradient(90deg,#b8860b,#ffd700);color:#1a1200;font-weight:700;border:0;font-size:13px;padding:11px}
+#err{margin-top:12px;font-size:11px;color:#ff9a9a;min-height:16px}
+#toast{position:absolute;left:50%;top:76px;transform:translateX(-50%);font-size:14px;letter-spacing:.1em;
+  color:#fff;text-shadow:0 0 16px rgba(255,215,0,.8);opacity:0;pointer-events:none;transition:opacity .3s;z-index:6}
+#toast.show{opacity:1}
+
+/* 连接状态条：不随启动弹窗隐藏，保证模型/摄像头失败原因对用户可见 */
+#bootBar{position:absolute;left:50%;top:62px;transform:translateX(-50%);z-index:12;
+  min-width:300px;max-width:min(660px,92vw);padding:11px 15px;border-radius:13px;
+  background:rgba(10,16,32,.92);border:1px solid var(--border);backdrop-filter:blur(10px);
+  box-shadow:0 14px 42px rgba(0,0,0,.55);font-size:12px;line-height:1.65;color:var(--ice);text-align:center}
+#bootBar.warn{border-color:rgba(255,138,138,.65);color:#ffd2d2}
+#bootBar.ok{border-color:rgba(0,153,68,.7);color:#c9ffe2}
+#bootBar .boot-actions{display:flex;gap:8px;justify-content:center;margin-top:9px;flex-wrap:wrap}
+#bootBar .boot-actions button{font-size:11px;padding:6px 11px}
+@media(max-width:760px){
+  #panel{left:12px;bottom:12px;width:212px;padding:10px;font-size:10px}
+  #camWrap{width:150px;height:112px;top:56px;right:12px}
+  #bootBar{top:52px;min-width:0;width:calc(100vw - 24px);font-size:11px}
+  .title{left:14px;top:14px}.badge{right:12px;top:14px}
+  .grid{grid-template-columns:1fr}.card{padding:20px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="backdrop"></div>
+  <svg id="tree" viewBox="0 0 100 100" aria-hidden="true">
+    <path fill="#0a3a24" d="M50 4 40 28h7L32 52h10L22 78h56L58 52h10L53 28h7z"/>
+    <rect x="46" y="78" width="8" height="16" fill="#0a3a24"/>
+  </svg>
+  <canvas id="scene"></canvas>
+
+  <div class="title"><b>圣诞光子烟花</b><span>GESTURE · PHOTON · CHRISTMAS</span></div>
+  <div class="badge" id="modeBadge">等待启动</div>
+
+  <div id="camWrap" hidden>
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="lm"></canvas>
+    <div id="camFrame" hidden>
+      <svg class="handGhost" viewBox="0 0 100 132" aria-hidden="true">
+        <rect x="28" y="56" width="45" height="58" rx="15"/>
+        <rect x="29" y="27" width="9.5" height="39" rx="4.7"/>
+        <rect x="40" y="17" width="9.5" height="49" rx="4.7"/>
+        <rect x="51" y="20" width="9.5" height="46" rx="4.7"/>
+        <rect x="62" y="29" width="9.5" height="37" rx="4.7"/>
+        <path d="M28 78c-9-3-16-11-16-20 0-6 4-9 8-7 4 2 6 6 8 11z"/>
+        <rect x="38" y="108" width="25" height="20" rx="5"/>
+      </svg>
+      <span class="frameTip">手放这里 · 完整入框</span>
+    </div>
+    <div id="camHint" hidden>
+      <div class="ch-title">未检测到手</div>
+      <div class="ch-body"></div>
+    </div>
+    <div id="camTag">手部追踪</div>
+  </div>
+
+  <div id="chargeBox" hidden>
+    <div id="chargeLabel">蓄力中 · 松开食指释放巨型花环</div>
+    <div id="chargeTrack"><div id="chargeFill"></div></div>
+  </div>
+
+  <div id="panel" hidden>
+    <h3>控制台</h3>
+    <div class="row"><span>识别状态</span><span class="val" id="sDetect">—</span></div>
+    <div class="row"><span>当前特效</span><span class="val" id="sFx">待机</span></div>
+    <div class="row"><span>活动粒子</span><span class="val" id="sCount">0</span></div>
+    <div class="row"><span>识别帧率</span><span class="val" id="sFps">—</span></div>
+    <div class="row"><span>推理回调</span><span class="val" id="sInfer">—</span></div>
+    <div class="row"><span>画面亮度</span><span class="val" id="sLum">—</span></div>
+    <div class="row"><span>依赖来源</span><span class="val" id="sSource">检测中</span></div>
+    <div class="row"><span>Bloom 阈值 <input id="rThreshold" type="range" min="0.2" max="1" step="0.02" value="0.72"></span><span class="val" id="vThreshold">0.72</span></div>
+    <div class="row"><span>粒子上限 <input id="rMax" type="range" min="5000" max="30000" step="1000" value="30000"></span><span class="val" id="vMax">30000</span></div>
+    <div class="btns">
+      <button id="bBloom" class="on">辉光 开</button>
+      <button id="bSnow" class="on">雪花 开</button>
+      <button id="bLm" class="on">关键点 开</button>
+      <button id="bSfx" class="on">音效 开</button>
+      <button id="dBgm" class="on">BGM 开</button>
+      <button id="bFull">全屏</button>
+      <button id="bReset">重置</button>
+      <button id="bDemo">静态演示</button>
+      <button id="bReconnect">重连摄像头</button>
+    </div>
+    <div class="legend">
+      <i>单指</i>点射／拖动光丝／悬停蓄力<br>
+      <i>张掌</i>金色星雨　<i>握拳</i>清空烟花<br>
+      <i>双指并</i>子母弹　<i>剪刀手</i>二次雪花<br>
+      <i>掌心朝上</i>冰蓝流星　<i>朝下</i>金色瀑布<br>
+      <i>双手靠近</i>能量球　<i>拉开</i>全屏大招
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- 常驻连接状态条：模型失败/摄像头断开时给出可见原因与恢复入口 -->
+  <div id="bootBar" hidden>
+    <div id="bootText"></div>
+    <div class="boot-actions" id="bootActions"></div>
+  </div>
+
+  <div id="gate">
+    <div class="card">
+      <h1>手势点燃 · 圣诞光子烟花</h1>
+      <p>单文件页面 · MediaPipe Hands + Three.js GPU 粒子 · 依赖优先本地 vendor（离线可用）<br>请允许摄像头权限并保持光线充足；画面只在本机处理，不上传。也可直接「静态演示」。</p>
+      <div class="grid">
+        <div class="gi"><b>食指单点 / 拖动</b>光子礼花 · 连续光丝轨迹</div>
+        <div class="gi"><b>食指悬停</b>蓄力条增长，松开释放巨型花环烟花</div>
+        <div class="gi"><b>五指张开 / 握拳</b>金色星雨 · 清空烟花（雪花保留）</div>
+        <div class="gi"><b>双指 / 剪刀手 / 掌心朝向</b>子母弹 · 二次炸开 · 流星／瀑布</div>
+        <div class="gi"><b>双手靠近 / 拉开</b>能量光球蓄力 → 全屏大招 + MERRY CHRISTMAS</div>
+        <div class="gi"><b>控制面板</b>Bloom 阈值与开关、粒子上限、音效与 BGM 分层</div>
+      </div>
+      <div class="btns">
+        <button id="btnStart" class="primary">开启摄像头</button>
+        <button id="btnDemo">静态演示（无需摄像头）</button>
+      </div>
+      <div id="err"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================
+     依赖解析：优先同源 ./vendor/（离线可用，规避国内 CDN 不可达），
+     仅当本地目录不存在时自动回退 CDN，保证单独拷走本 HTML 仍可运行。
+     importmap 必须在任何 module 之前写入，因此用解析期同步探测。
+     ============================================================ -->
+<script>
+(function(){
+  var LOCAL='./vendor/', CDN='https://cdn.jsdelivr.net/npm/three@0.160.0/';
+  var localOk=false;
+  try{
+    var x=new XMLHttpRequest();
+    x.open('HEAD',LOCAL+'three/three.module.js',false);
+    x.send();
+    localOk=x.status>=200&&x.status<400;
+  }catch(e){}
+  window.__LOCAL_ASSETS__=localOk;
+  var imports=localOk
+    ? {'three':LOCAL+'three/three.module.js','three/addons/':LOCAL+'three/addons/'}
+    : {'three':CDN+'build/three.module.js','three/addons/':CDN+'examples/jsm/'};
+  document.write('<script type="importmap">'+JSON.stringify({imports:imports})+'<\/script>');
+})();
+</script>
+<!-- MediaPipe Hands 主脚本改由 ensureHandsScript() 按「本地 → CDN」顺序动态加载，
+     不再用固定 CDN 的 <script src>，避免首屏阻塞且失败可自愈 -->
+<script type="module">
+/* ============================================================
+   0. 依赖与常量
+   ============================================================ */
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const C = {
+  RED:new THREE.Color('#D82626'), GREEN:new THREE.Color('#009944'),
+  GOLD:new THREE.Color('#FFD700'), ICE:new THREE.Color('#B8E4FF'),
+  WHITE:new THREE.Color('#ffffff')
+};
+const TAU=Math.PI*2, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const $=(id)=>document.getElementById(id);
+const rand=(a,b)=>a+Math.random()*(b-a);
+function ease(t){return 1-Math.pow(1-clamp(t,0,1),3);}
+
+/* ============================================================
+   1. 音频管理器：WebAudio 程序化合成（无外部音频文件）
+   ============================================================ */
+class AudioManager{
+  constructor(){this.ctx=null;this.master=null;this.sfx=null;this.bgm=null;
+    this.sfxOn=true;this.bgmOn=true;this.hum=null;this.bgmTimer=0;this.note=0;}
+  init(){
+    if(this.ctx)return;
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    this.ctx=new AC();
+    this.master=this.ctx.createGain();this.master.gain.value=.85;this.master.connect(this.ctx.destination);
+    this.sfx=this.ctx.createGain();this.sfx.gain.value=.9;this.sfx.connect(this.master);
+    this.bgm=this.ctx.createGain();this.bgm.gain.value=.22;this.bgm.connect(this.master);
+    this.noise=this._noiseBuffer(1.2);
+  }
+  resume(){if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume();}
+  _noiseBuffer(sec){const b=this.ctx.createBuffer(1,this.ctx.sampleRate*sec,this.ctx.sampleRate);
+    const d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;return b;}
+  _env(node,t,a,d,peak){const g=this.ctx.createGain();g.gain.setValueAtTime(.0001,t);
+    g.gain.exponentialRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);
+    node.connect(g);return g;}
+  whoosh(){if(!this.ctx||!this.sfxOn)return;const t=this.ctx.currentTime;
+    const s=this.ctx.createBufferSource();s.buffer=this.noise;
+    const f=this.ctx.createBiquadFilter();f.type='bandpass';f.Q.value=1.1;
+    f.frequency.setValueAtTime(420,t);f.frequency.exponentialRampToValueAtTime(2600,t+.3);
+    const g=this._env(f,t,.04,.34,.5);g.connect(this.sfx);
+    s.connect(f);s.start(t);s.stop(t+.42);}
+  boom(power=1){if(!this.ctx||!this.sfxOn)return;const t=this.ctx.currentTime;
+    const s=this.ctx.createBufferSource();s.buffer=this.noise;
+    const f=this.ctx.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(900,t);
+    f.frequency.exponentialRampToValueAtTime(120,t+.5);
+    const g=this.ctx.createGain();g.gain.setValueAtTime(.5*power,t);g.gain.exponentialRampToValueAtTime(.0001,t+.6);
+    s.connect(f);f.connect(g);g.connect(this.sfx);s.start(t);s.stop(t+.65);
+    const o=this.ctx.createOscillator();o.type='sine';o.frequency.setValueAtTime(130,t);
+    o.frequency.exponentialRampToValueAtTime(45,t+.35);
+    const g2=this.ctx.createGain();g2.gain.setValueAtTime(.0001,t);
+    g2.gain.exponentialRampToValueAtTime(.3*power,t+.01);g2.gain.exponentialRampToValueAtTime(.0001,t+.4);
+    o.connect(g2);g2.connect(this.sfx);o.start(t);o.stop(t+.45);}
+  bell(freq=880,vol=.28,dur=.9){if(!this.ctx||!this.sfxOn)return;const t=this.ctx.currentTime;
+    [1,2.01,3.02].forEach((h,i)=>{const o=this.ctx.createOscillator();o.type='sine';o.frequency.value=freq*h;
+      const g=this.ctx.createGain();g.gain.setValueAtTime(.0001,t);
+      g.gain.exponentialRampToValueAtTime(vol/(i+1),t+.008);
+      g.gain.exponentialRampToValueAtTime(.0001,t+dur*(1-i*.15));
+      o.connect(g);g.connect(this.sfx);o.start(t);o.stop(t+dur);});}
+  chime(){[0,90,180,270].forEach((ms,i)=>setTimeout(()=>this.bell([784,988,1175,1568][i],.22,1.1),ms));}
+  humStart(){if(!this.ctx||!this.sfxOn||this.hum)return;const t=this.ctx.currentTime;
+    const o=this.ctx.createOscillator();o.type='sawtooth';o.frequency.value=70;
+    const f=this.ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=320;
+    const g=this.ctx.createGain();g.gain.setValueAtTime(.0001,t);
+    o.connect(f);f.connect(g);g.connect(this.sfx);o.start(t);
+    this.hum={o,g};}
+  humUpdate(v){if(!this.hum||!this.ctx)return;const t=this.ctx.currentTime;
+    this.hum.g.gain.setTargetAtTime(.0001+v*.19,t,.05);
+    this.hum.o.frequency.setTargetAtTime(70+v*150,t,.08);}
+  humStop(){if(!this.hum)return;const t=this.ctx.currentTime;const h=this.hum;this.hum=null;
+    h.g.gain.setTargetAtTime(.0001,t,.04);h.o.stop(t+.2);}
+  bellChord(){if(!this.ctx||!this.sfxOn)return;this.bell(523,.3,2.2);this.bell(659,.24,2.0);
+    this.bell(784,.22,1.9);setTimeout(()=>this.bell(1047,.3,2.4),160);}
+  startBgm(){if(!this.ctx||this.bgmTimer||!this.bgmOn)return;
+    const mel=[659,659,659,659,659,659,659,784,523,587,659,0,
+               698,698,698,698,698,659,659,659,587,587,659,587,0,784];
+    this.note=0;
+    this.bgmTimer=setInterval(()=>{
+      const f=mel[this.note++%mel.length];if(!f)return;
+      const t=this.ctx.currentTime;const o=this.ctx.createOscillator();o.type='triangle';o.frequency.value=f;
+      const g=this.ctx.createGain();g.gain.setValueAtTime(.0001,t);
+      g.gain.exponentialRampToValueAtTime(.16,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.34);
+      o.connect(g);g.connect(this.bgm);o.start(t);o.stop(t+.38);
+    },300);}
+  stopBgm(){clearInterval(this.bgmTimer);this.bgmTimer=0;}
+  setSfx(on){this.sfxOn=on;if(!on)this.humStop();}
+  setBgm(on){this.bgmOn=on;on?this.startBgm():this.stopBgm();}
+}
+const AUD=new AudioManager();
+
+/* ============================================================
+   2. 粒子管理器：单个 BufferGeometry + Points + GLSL（全 GPU 动画）
+   kind: 0礼花 1光丝 2雪花 3星雨 4流星 5瀑布 6文字 7浆果
+         100内环 101红环 102绿环 103环上雪花 104外环 105金果 106额外环 108蓄力球 109能量球
+   ============================================================ */
+const VERT=`
+attribute vec3 aVel; attribute vec3 aColor; attribute float aBirth; attribute float aLife;
+attribute float aSize; attribute float aKind; attribute vec3 aSeed;
+uniform float uTime,uPixelRatio,uSnowOn,uFlash; uniform vec3 uFlashCenter,uEnergyCenter;
+uniform float uWreathPhase,uWreathAlpha,uWreathScale,uWreathLayers;
+uniform vec3 uWreathCenter;
+varying vec3 vColor; varying float vAlpha;
+void main(){
+  float age=uTime-aBirth; vec3 pos=position; vec3 col=aColor; float alpha=1.0,size=aSize; float kind=aKind;
+  float boost=step(0.87,aSeed.x)*1.05;          // 约 13% 光子越过 Bloom 阈值
+  col*=0.62+boost;
+  if(kind<50.0){
+    if(age<0.0||age>aLife){gl_Position=vec4(2.0,2.0,2.0,1.0);gl_PointSize=0.0;vAlpha=0.0;vColor=vec3(0.0);return;}
+    float t=age/aLife; vec3 acc=vec3(0.0);
+    if(kind==0.0)acc.y=-1.7;
+    else if(kind==1.0)acc.y=-0.2;
+    else if(kind==3.0)acc.y=-1.25;
+    else if(kind==4.0)acc.y=-0.95;
+    else if(kind==5.0)acc.y=-1.15;
+    else if(kind==6.0)acc.y=-0.18;
+    else if(kind==7.0)acc.y=-0.8;
+    else if(kind==8.0){acc=vec3(0.0);}
+    if(kind==2.0){
+      pos.y=mod(position.y-uTime*(0.24+aSeed.x*0.33)+6.0,12.0)-6.0;
+      pos.x=position.x+sin(uTime*0.55+aSeed.y*6.283)*0.32;
+      alpha=0.34*uSnowOn;
+      float near=1.0-smoothstep(0.0,3.4,distance(pos,uFlashCenter));
+      col+=(vec3(0.7,0.9,1.0)*uFlash*near); alpha+=uFlash*near*0.3;
+    }else if(kind==9.0){
+      float k=clamp(age*1.2,0.0,1.0);
+      pos=mix(position,uEnergyCenter,k);
+      pos+=vec3(sin(uTime*4.0+aSeed.z*10.0),cos(uTime*3.4+aSeed.x*10.0),sin(uTime*3.0+aSeed.y*10.0))*0.12*(1.0-k);
+      alpha=pow(1.0-t,0.8);
+    }else{
+      pos=position+aVel*age+0.5*acc*age*age;
+      pos.x+=sin(age*3.1+aSeed.x*11.0)*0.05*age;
+      pos.z+=cos(age*2.6+aSeed.y*11.0)*0.05*age;
+      alpha=pow(1.0-t,1.25);
+      size*=0.65+0.7*(1.0-t);
+      if(kind==8.0){alpha=0.55+0.45*sin(uTime*9.0+aSeed.z*12.0);size*=1.2;}
+    }
+  }else{
+    float ang=aSeed.x+uTime*(0.32+aSeed.z*0.22);
+    float r=0.0,delay=0.0;
+    if(kind==100.0){r=0.52*uWreathScale;delay=0.0;}
+    else if(kind==104.0){r=1.95*uWreathScale;delay=0.30;}
+    else if(kind==106.0){r=2.45*uWreathScale;delay=0.42;}
+    else {r=1.28*uWreathScale;delay=0.13;}
+    float open=clamp((uWreathPhase-delay)/(1.0-delay),0.0001,1.0);
+    r*=smoothstep(0.0,1.0,open);
+    pos=uWreathCenter+vec3(cos(ang)*r,sin(ang)*r,aSeed.z*0.2*uWreathScale);
+    if(kind==103.0){float sa=uTime*1.7+aSeed.z*10.0;pos.xy+=vec2(cos(sa),sin(sa))*0.085;}
+    if(kind==105.0){r+=0.06*sin(uTime*4.0+aSeed.z*10.0);pos.xy=uWreathCenter.xy+vec2(cos(ang)*r,sin(ang)*r);}
+    alpha=uWreathAlpha;
+    if((kind==104.0||kind==106.0)&&uWreathLayers<3.0)alpha=0.0;
+    if(kind==106.0&&uWreathLayers<4.0)alpha=0.0;
+    if(uWreathPhase>1.0){
+      float f=clamp((uWreathPhase-1.0)/0.6,0.0,1.0);
+      float fd=(kind==100.0)?f*1.7:f;
+      alpha*=1.0-clamp(fd,0.0,1.0);
+      pos.y-=f*f*(0.55+aSeed.z*0.9);
+    }
+    size*=1.0+0.25*sin(uTime*4.0+aSeed.z*10.0);
+  }
+  if(alpha<=0.002){gl_Position=vec4(2.0,2.0,2.0,1.0);gl_PointSize=0.0;vAlpha=0.0;vColor=vec3(0.0);return;}
+  vec4 mv=modelViewMatrix*vec4(pos,1.0);
+  gl_Position=projectionMatrix*mv;
+  gl_PointSize=clamp(size*uPixelRatio*(6.0/max(1.0,-mv.z)),0.0,64.0);
+  vColor=col; vAlpha=alpha;
+}`;
+const FRAG=`
+precision mediump float; varying vec3 vColor; varying float vAlpha;
+void main(){
+  float d=length(gl_PointCoord-vec2(0.5));
+  if(d>0.5)discard;
+  float a=smoothstep(0.5,0.06,d);
+  float core=smoothstep(0.2,0.0,d);
+  gl_FragColor=vec4(vColor*(0.82+core*0.85),a*vAlpha);
+}`;
+
+class ParticleField{
+  constructor(scene,max){
+    this.max=max;this.cursor=0;this.now=0;
+    const n=max;
+    this.pos=new Float32Array(n*3);this.vel=new Float32Array(n*3);this.col=new Float32Array(n*3);
+    this.seed=new Float32Array(n*3);this.birth=new Float32Array(n);this.life=new Float32Array(n);
+    this.size=new Float32Array(n);this.kind=new Float32Array(n);
+    this.geo=new THREE.BufferGeometry();
+    const attr=(arr,s)=>new THREE.BufferAttribute(arr,s);
+    this.geo.setAttribute('position',attr(this.pos,3));
+    this.geo.setAttribute('aVel',attr(this.vel,3));
+    this.geo.setAttribute('aColor',attr(this.col,3));
+    this.geo.setAttribute('aSeed',attr(this.seed,3));
+    this.geo.setAttribute('aBirth',attr(this.birth,1));
+    this.geo.setAttribute('aLife',attr(this.life,1));
+    this.geo.setAttribute('aSize',attr(this.size,1));
+    this.geo.setAttribute('aKind',attr(this.kind,1));
+    this.uniforms={
+      uTime:{value:0},uPixelRatio:{value:1},uSnowOn:{value:1},uFlash:{value:0},
+      uFlashCenter:{value:new THREE.Vector3()},uEnergyCenter:{value:new THREE.Vector3()},
+      uWreathCenter:{value:new THREE.Vector3()},
+      uWreathPhase:{value:0},uWreathAlpha:{value:0},uWreathScale:{value:1},uWreathLayers:{value:3}
+    };
+    this.mat=new THREE.ShaderMaterial({uniforms:this.uniforms,vertexShader:VERT,fragmentShader:FRAG,
+      transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending});
+    this.points=new THREE.Points(this.geo,this.mat);this.points.frustumCulled=false;
+    scene.add(this.points);
+    this._dirty=true;
+  }
+  emit(o){
+    const i=this.cursor;this.cursor=(this.cursor+1)%this.max;
+    const i3=i*3;
+    this.pos[i3]=o.x; this.pos[i3+1]=o.y; this.pos[i3+2]=o.z||0;
+    this.vel[i3]=o.vx||0; this.vel[i3+1]=o.vy||0; this.vel[i3+2]=o.vz||0;
+    const c=o.color||C.WHITE;
+    this.col[i3]=c.r; this.col[i3+1]=c.g; this.col[i3+2]=c.b;
+    this.seed[i3]=o.sx!==undefined?o.sx:Math.random();
+    this.seed[i3+1]=o.sy!==undefined?o.sy:Math.random();
+    this.seed[i3+2]=o.sz!==undefined?o.sz:Math.random();
+    this.birth[i]=o.birth!==undefined?o.birth:this.now;
+    this.life[i]=o.life||2;
+    this.size[i]=o.size||3;
+    this.kind[i]=o.kind||0;
+    this._dirty=true;
+  }
+  clearFireworks(){
+    // 握拳：清空除雪花(2)之外的所有动态粒子
+    for(let i=0;i<this.max;i++){if(this.kind[i]!==2)this.life[i]=0;}
+    this.uniforms.uWreathAlpha.value=0;this._dirty=true;
+  }
+  reset(){
+    this.birth.fill(0);this.life.fill(0);this.kind.fill(0);this.cursor=0;
+    this.uniforms.uWreathAlpha.value=0;this.uniforms.uWreathPhase.value=0;
+    this.uniforms.uFlash.value=0;this.uniforms.uEnergyCenter.value.set(0,0,0);
+    this.seedSnow();this._dirty=true;
+  }
+  seedSnow(){
+    const n=Math.min(1400,this.max);
+    for(let i=0;i<n;i++)this.emit({x:rand(-7.5,7.5),y:rand(-6,6),z:rand(-4,1.5),
+      color:C.ICE,kind:2,life:1e9,birth:0,size:rand(1.4,3.2),sx:Math.random(),sy:Math.random(),sz:Math.random()});
+  }
+  activeCount(){
+    let n=0;for(let i=0;i<this.max;i++)if(this.birth[i]+this.life[i]>this.now&&this.life[i]>0)n++;return n;
+  }
+  update(t){this.now=t;this.uniforms.uTime.value=t;
+    if(this._dirty){for(const k in this.geo.attributes)this.geo.attributes[k].needsUpdate=true;this._dirty=false;}
+    this.uniforms.uFlash.value=Math.max(0,this.uniforms.uFlash.value-0.02);
+  }
+}
+
+/* ============================================================
+   3. 特效类：礼花 / 星雨 / 流星 / 瀑布 / 子母弹 / 文字 / 花环
+   ============================================================ */
+class Effects{
+  constructor(field){this.f=field;this.text=this._sampleText();}
+  _sampleText(){
+    const cv=document.createElement('canvas');cv.width=1024;cv.height=256;
+    const g=cv.getContext('2d',{willReadFrequently:true});
+    g.fillStyle='#000';g.fillRect(0,0,1024,256);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
+    g.font='bold 112px Arial';g.fillText('MERRY',512,72);
+    g.font='bold 104px Arial';g.fillText('CHRISTMAS',512,182);
+    const d=g.getImageData(0,0,1024,256).data,pts=[];
+    for(let y=0;y<256;y+=2)for(let x=0;x<1024;x+=2)if(d[(y*1024+x)*4]>140)pts.push([x,y]);
+    return pts;
+  }
+  burst(p,color,color2,count=900,speed=3.4,kind=0){
+    const f=this.f;
+    for(let i=0;i<count;i++){
+      const z=rand(-1,1),a=rand(0,TAU),r=Math.sqrt(1-z*z),v=speed*rand(.35,1);
+      f.emit({x:p.x,y:p.y,z:p.z||0,vx:Math.cos(a)*r*v,vy:Math.sin(a)*r*v,vz:z*v,
+        color:Math.random()<.5?color:color2,kind,life:rand(1.1,2.3),size:rand(2,4.4)});
+    }
+    this.flash(p);
+  }
+  flash(p){this.f.uniforms.uFlashCenter.value.copy(p);this.f.uniforms.uFlash.value=1;}
+  trail(p,color){this.f.emit({x:p.x,y:p.y,z:p.z||0,vx:rand(-.15,.15),vy:rand(-.1,.25),vz:rand(-.1,.1),
+    color,kind:1,life:rand(.9,1.7),size:rand(2.4,4.6)});}
+  rain(p,color=C.GOLD,count=5,spread=1.2){for(let i=0;i<count;i++)this.f.emit({
+    x:p.x+rand(-spread,spread),y:p.y+rand(.5,2.5),z:p.z||0,vx:rand(-.25,.25),vy:rand(-1.4,-.5),vz:rand(-.2,.2),
+    color,kind:3,life:rand(1.4,2.6),size:rand(2,3.8)});}
+  meteor(color=C.ICE,count=26){for(let i=0;i<count;i++)this.f.emit({
+    x:rand(-6,6),y:rand(4.5,7),z:rand(-2,.5),vx:rand(-1.1,-.35),vy:rand(-3.2,-1.8),vz:rand(-.2,.2),
+    color,kind:4,life:rand(1.6,2.8),size:rand(2.2,4.6)});}
+  waterfall(p,color=C.GOLD,count=6){for(let i=0;i<count;i++)this.f.emit({
+    x:p.x+rand(-.7,.7),y:p.y,z:p.z||0,vx:rand(-.15,.15),vy:rand(-2.4,-1.2),vz:rand(-.1,.1),
+    color,kind:5,life:rand(1.3,2.4),size:rand(2,4)});}
+  parentChild(p,scissors=false){
+    this.burst(p,C.RED,C.GOLD,scissors?750:620,3.1);
+    setTimeout(()=>{
+      if(scissors)this.burst(p,C.ICE,C.WHITE,900,2.2,0); // 二次雪花子烟花
+      else this.burst({x:p.x+rand(-.8,.8),y:p.y+rand(.3,1.2),z:p.z},C.GREEN,C.GOLD,520,2.4);
+    },420);
+  }
+  chargeOrb(p,charge){
+    const col=Math.random()<.5?C.WHITE:(Math.random()<.5?C.RED:C.GREEN);
+    this.f.emit({x:p.x+rand(-.16,.16),y:p.y+rand(-.16,.16),z:p.z||0,
+      vx:rand(-.2,.2),vy:rand(-.2,.2),vz:rand(-.2,.2),color:col,kind:8,
+      life:rand(.25,.55),size:rand(2.6,5.2)*(0.7+charge)});
+  }
+  energyBall(p,charge){
+    const col=Math.random()<.4?C.WHITE:(Math.random()<.5?C.ICE:C.GOLD);
+    this.f.emit({x:p.x+rand(-1.6,1.6),y:p.y+rand(-1.6,1.6),z:p.z+rand(-1,1),
+      color:col,kind:9,life:rand(1.0,1.9),size:rand(2.4,4.6),sx:Math.random(),sy:Math.random(),sz:Math.random()});
+  }
+  textBurst(center){
+    const f=this.f,pts=this.text;
+    for(let i=0;i<pts.length;i+=2){
+      const [x,y]=pts[i];
+      f.emit({x:center.x+(x/1024-.5)*4.2,y:center.y+(.5-y/256)*1.05,z:center.z||0,
+        vx:rand(-.12,.12),vy:rand(-.35,-.1),vz:rand(-.1,.1),
+        color:Math.random()<.7?C.GOLD:C.WHITE,kind:6,life:rand(3.2,4.6),size:rand(2.1,3.4)});
+    }
+  }
+  mega(points){
+    AUD.bellChord();shake();
+    points.forEach((p,i)=>setTimeout(()=>{
+      this.burst(p,[C.RED,C.GREEN,C.GOLD,C.ICE][i%4],C.WHITE,700,3.6);
+      if(i===0)this.textBurst({x:0,y:1.2,z:0});
+    },i*110));
+  }
+  // 巨型花环：发射环粒子（由 ParticleField 的 kind 100..106 驱动）
+  spawnWreath(center,layers,scale){
+    const f=this.f,now=f.now;
+    const alloc=(kind,count,colorFn,randFn)=>{
+      for(let i=0;i<count;i++){
+        const ang=(i/count)*TAU+rand(-.03,.03);
+        f.emit({x:center.x,y:center.y,z:center.z||0,kind,color:colorFn(i,ang),
+          birth:now,life:6.2,size:rand(2.2,4.0),sx:ang,sy:randFn(),sz:Math.random()});
+      }
+    };
+    alloc(100,Math.round(1600*layers/3),()=>C.GOLD,Math.random);
+    alloc(101,Math.round(2400*layers/3),()=>C.RED,Math.random);
+    alloc(102,Math.round(2400*layers/3),()=>C.GREEN,Math.random);
+    alloc(103,600,()=>C.WHITE,Math.random);
+    alloc(105,500,()=>C.GOLD,Math.random);
+    if(layers>=3)alloc(104,1800,()=>C.ICE,Math.random);
+    if(layers>=4)alloc(106,900,()=>C.GOLD,Math.random);
+    f.uniforms.uWreathCenter.value.copy(center);
+    f.uniforms.uWreathScale.value=scale;
+    f.uniforms.uWreathLayers.value=layers;
+    f.uniforms.uWreathAlpha.value=1;
+    f.uniforms.uWreathPhase.value=0;
+    return {t:0,stage:'launch',center:center.clone(),layers,scale};
+  }
+}
+
+/* ============================================================
+   4. 后处理：EffectComposer + UnrealBloomPass（阈值可控 / 可关）
+   ============================================================ */
+const canvas=$('scene');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(52,1,.1,100);camera.position.set(0,0,8.5);
+const composer=new EffectComposer(renderer);
+const renderPass=new RenderPass(scene,camera);
+const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.82,.5,.72);
+const output=new OutputPass();
+composer.addPass(renderPass);composer.addPass(bloom);composer.addPass(output);
+let bloomOn=true;
+
+const FIELD=new ParticleField(scene,30000);
+FIELD.seedSnow();
+const FX=new Effects(FIELD);
+FIELD.update(0);
+
+let wreath=null;
+function updateWreath(dt){
+  if(!wreath)return;
+  wreath.t+=dt;
+  const u=FIELD.uniforms;
+  if(wreath.stage==='launch'){
+    // 升空冲刺：金红光柱 + 拖尾
+    for(let i=0;i<10;i++)FIELD.emit({x:wreath.center.x+rand(-.25,.25),y:-4.2,z:wreath.center.z||0,
+      vx:rand(-.15,.15),vy:rand(6.5,9.5),vz:rand(-.1,.1),color:Math.random()<.5?C.GOLD:C.RED,
+      kind:1,life:rand(.75,1.15),size:rand(2.6,5)});
+    if(wreath.t>.85){wreath.stage='open';wreath.t=0;AUD.chime();
+      FX.burst({x:wreath.center.x,y:2.4,z:wreath.center.z},C.WHITE,C.GOLD,420,4.2);}
+  }else if(wreath.stage==='open'){
+    u.uWreathPhase.value=clamp(wreath.t/1.8,0,1);
+    if(wreath.t>1.8){wreath.stage='fade';wreath.t=0;}
+  }else if(wreath.stage==='fade'){
+    u.uWreathPhase.value=1+clamp(wreath.t/1.4,0,1)*.6;
+    u.uWreathAlpha.value=1-clamp(wreath.t/1.5,0,1);
+    if(wreath.t>1.5){wreath=null;u.uWreathPhase.value=0;u.uWreathAlpha.value=0;}
+  }
+}
+
+function shake(){
+  const app=$('app');let n=0;
+  const id=setInterval(()=>{app.style.transform=`translate(${rand(-7,7)}px,${rand(-7,7)}px)`;
+    if(++n>9){clearInterval(id);app.style.transform='translate(0,0)';}},35);
+}
+
+function resize(){
+  const w=innerWidth,h=innerHeight;
+  renderer.setSize(w,h,false);composer.setSize(w,h);bloom.resolution.set(w,h);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+  FIELD.uniforms.uPixelRatio.value=renderer.getPixelRatio();
+}
+addEventListener('resize',resize);resize();
+
+/* ============================================================
+   5. 手势识别模块：MediaPipe Hands（双手）+ 平滑滤波 + 防抖 + 3D 映射
+   ============================================================ */
+const CONNECTIONS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const FING=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function classify(lm){
+  let ext=0,curled=0;
+  for(const [t,p,m] of FING){dist(lm[t],lm[0])>dist(lm[p],lm[0])*1.15?ext++:0;
+    dist(lm[t],lm[0])<dist(lm[m],lm[0])*1.35?curled++:0;}
+  const thumb=dist(lm[4],lm[17])>dist(lm[3],lm[17])*1.12;
+  const iExt=dist(lm[8],lm[0])>dist(lm[6],lm[0])*1.15;
+  const mExt=dist(lm[12],lm[0])>dist(lm[10],lm[0])*1.15;
+  const rExt=dist(lm[16],lm[0])>dist(lm[14],lm[0])*1.15;
+  const pExt=dist(lm[20],lm[0])>dist(lm[18],lm[0])*1.15;
+  if(ext>=4&&thumb)return 'open';
+  if(curled>=4&&!iExt&&!mExt)return 'fist';
+  if(iExt&&!mExt&&!rExt&&!pExt)return 'point';
+  if(iExt&&mExt&&!rExt&&!pExt){
+    return dist(lm[8],lm[12])<.075?'two':'scissors';
+  }
+  if(curled>=3){
+    // 掌心朝向：手掌法线（3D 叉积）
+    const v1={x:lm[5].x-lm[17].x,y:lm[5].y-lm[17].y,z:(lm[5].z||0)-(lm[17].z||0)};
+    const v2={x:lm[9].x-lm[0].x,y:lm[9].y-lm[0].y,z:(lm[9].z||0)-(lm[0].z||0)};
+    const ny=v1.z*v2.x-v1.x*v2.z;
+    if(ny>0.055)return 'palmDown';
+    if(ny<-.055)return 'palmUp';
+  }
+  return 'none';
+}
+function toWorld(nx,ny,z=0){
+  const v=new THREE.Vector3(nx*2-1,-(ny*2-1),.5).unproject(camera);
+  const dir=v.sub(camera.position).normalize();
+  const d=(z-camera.position.z)/dir.z;
+  return camera.position.clone().addScaledVector(dir,d);
+}
+
+/* MediaPipe Hands 资源源：同源 vendor 优先（离线可用），CDN 仅作兜底。
+   脚本重加载与模型初始化共用同一份顺序，避免国内网络下反复 Failed to fetch */
+const CDN_HAND_BASES=[
+  'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/',
+  'https://unpkg.com/@mediapipe/hands@0.4.1675469240/',
+  'https://cdn.jsdmirror.com/npm/@mediapipe/hands@0.4.1675469240/'
+];
+const HANDS_BASES=(window.__LOCAL_ASSETS__?['./vendor/mediapipe-hands/']:[]).concat(CDN_HAND_BASES);
+
+/* ------------------------------------------------------------
+   扩展名白名单兼容：部分静态预览服务只放行 .js / .wasm / .html，
+   .data / .tflite / .binarypb 会被 404，导致 initialize() 一直挂到超时。
+   这些资源已在 vendor 中建立同名 .js 硬链接别名（不额外占磁盘），
+   这里把本地 vendor 路径下的请求重写到别名；CDN 路径不重写，回退不受影响。
+   ------------------------------------------------------------ */
+const ASSET_ALIAS={
+  'hands_solution_packed_assets.data':'hands_solution_packed_assets.data.js',
+  'hand_landmark_lite.tflite':'hand_landmark_lite.tflite.js',
+  'hand_landmark_full.tflite':'hand_landmark_full.tflite.js',
+  'hands.binarypb':'hands.binarypb.js',
+  'hands_solution_simd_wasm_bin.data':'hands_solution_simd_wasm_bin.data.js'
+};
+function aliasAssetUrl(u){
+  const s=String(u);
+  if(s.indexOf('vendor/mediapipe-hands/')<0)return s;      // 只处理本地 vendor
+  const m=s.match(/([^/?#]+\.(?:data|tflite|binarypb))(?=[?#]|$)/);
+  if(!m||!ASSET_ALIAS[m[1]])return s;
+  return s.replace(m[1],ASSET_ALIAS[m[1]]);
+}
+function installAssetAlias(){
+  if(window.__ASSET_ALIAS_INSTALLED__)return;
+  window.__ASSET_ALIAS_INSTALLED__=true;
+  window.__aliasAssetUrl=aliasAssetUrl;      // 暴露给控制台，便于现场诊断
+  const nativeFetch=window.fetch;
+  window.fetch=function(input,init){
+    if(typeof Request!=='undefined'&&input instanceof Request){
+      const u=aliasAssetUrl(input.url);
+      if(u!==input.url)input=new Request(u,input);
+    }else if(typeof input==='string'||(typeof URL!=='undefined'&&input instanceof URL)){
+      input=aliasAssetUrl(input);
+    }
+    return nativeFetch.call(this,input,init);
+  };
+  const nativeOpen=XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open=function(method,url){
+    const args=Array.prototype.slice.call(arguments);
+    args[1]=aliasAssetUrl(args[1]);
+    return nativeOpen.apply(this,args);
+  };
+}
+installAssetAlias();
+
+/* 模型失败时给出可执行的资源自检结果，而不是笼统的「加载失败」 */
+async function diagnoseVendorAssets(){
+  if(!window.__LOCAL_ASSETS__)return '';
+  const base=HANDS_BASES[0];
+  const files=['hands.js','hands_solution_simd_wasm_bin.wasm',
+    'hands_solution_packed_assets.data.js','hand_landmark_lite.tflite.js','hands.binarypb.js'];
+  const missing=[];
+  await Promise.all(files.map(async f=>{
+    try{
+      const r=await fetch(base+f+'?probe=1',{method:'HEAD',cache:'no-store'});
+      if(!r.ok)missing.push(f+' → HTTP '+r.status);
+    }catch(e){missing.push(f+' → 请求失败');}
+  }));
+  return missing.length?'资源自检：'+missing.join('；')+'。请确认 vendor 目录与页面同级':'';
+}
+
+/* 控制台可见的依赖来源，便于一眼判断是否还在走外网 */
+function initSourceLabel(){
+  const el=$('sSource');
+  if(el){
+    el.textContent=window.__LOCAL_ASSETS__?'本地 vendor（离线）':'CDN 回退';
+    el.className='val '+(window.__LOCAL_ASSETS__?'ok':'missing');
+  }
+  // 本地目录缺失时提前给出可操作提示，避免用户面对又一次 Failed to fetch
+  if(!window.__LOCAL_ASSETS__){
+    const e=$('err');
+    if(e)e.textContent='未检测到 ./vendor/ 目录，将尝试 CDN；建议把 vendor 目录与本文件放在同一位置后刷新。';
+  }
+}
+initSourceLabel();
+
+class GestureDetector{
+  constructor(video,lc,cb){
+    this.video=video;this.lc=lc;this.lctx=lc.getContext('2d');this.cb=cb;
+    this.hands=null;this.running=false;this.busy=false;this.showLm=true;
+    this.smooth=[[],[]];this.prev=[];this.hist=[];this.lastFire=0;this.charge=0;
+    this.hoverSince=0;this.detectCost=16;this.skip=0;this.frame=0;this.fpsT=performance.now();this.fpsN=0;this.fps=0;
+    this.lum=-1;this.lumT=0;this.lumC=null;   // 低频画面亮度诊断，用于「未检测到手」的原因提示
+    // 可观测性：把「画面里没手」和「推理引擎根本没在跑」分开，避免只给一句笼统提示
+    this.resultFrames=0;this.errCount=0;this.lastErr='';
+    this.lastHandAt=performance.now();this.startedAt=0;this.wdFired=false;
+  }
+  async init(){
+    // 单例 promise：加载超时后点「重试」复用同一次下载，避免重复请求多个资源源
+    if(this._initPromise)return this._initPromise;
+    this._initPromise=this._doInit().catch(e=>{this._initPromise=null;throw e;});
+    return this._initPromise;
+  }
+  async _doInit(){
+    if(!window.Hands)throw new Error('MediaPipe Hands 脚本未加载');
+    // 同源 vendor 优先；仅当本地目录缺失时才逐个尝试 CDN
+    const bases=HANDS_BASES;
+    // 高灵敏档：真正决定「有没有手」的是 palm detector 置信度，不是 landmark 模型容量。
+    // modelComplexity 只切换关键点精度（lite/full），降到 .35 才提升暗光/小手的检出率，
+    // 同时保留 lite 的推理速度。几何判定 + 260ms 防抖压住误触。
+    const opts={maxNumHands:2,modelComplexity:0,
+      minDetectionConfidence:.35,minTrackingConfidence:.35};
+    let last;
+    for(const base of bases){
+      try{
+        const h=new window.Hands({locateFile:f=>{
+          // 本地 vendor 下把白名单外的资源指向 .js 别名；CDN 源保持原文件名
+          const isLocal=base.indexOf('vendor/mediapipe-hands/')>=0;
+          const name=String(f).split('/').pop().split('?')[0];
+          return base+(isLocal&&ASSET_ALIAS[name]?String(f).replace(name,ASSET_ALIAS[name]):f);
+        }});
+        h.setOptions(opts);h.onResults(r=>this._onResults(r));
+        await h.initialize();
+        this.hands=h;return;
+      }catch(e){last=e;console.warn('[hands] 资源源不可用：',base,e.message);}
+    }
+    const hint=window.__LOCAL_ASSETS__
+      ? '请确认 ./vendor/mediapipe-hands/ 文件完整，并通过 localhost 或 HTTPS 打开'
+      : '请检查网络，或把 vendor 目录放到本页面同级目录后刷新';
+    throw new Error('手势模型加载失败（已尝试 '+bases.length+' 个资源源）：'+(last?.message||'unknown')+'。'+hint);
+  }
+  async start(stream){
+    // 摄像头流由外部持有，这里只负责挂载与启动识别循环；play() 失败不再中断启动链
+    this.video.srcObject=stream;
+    try{await this.video.play();}catch(e){console.warn('[video] play:',e.message);}
+    this.lc.width=this.video.videoWidth||640;this.lc.height=this.video.videoHeight||480;
+    this.running=true;this.startedAt=performance.now();this._loop();
+  }
+  stop(){this.running=false;}
+  _loop=async()=>{
+    if(!this.running)return;
+    requestAnimationFrame(this._loop);
+    // 识别帧率自适应：耗时高则跳帧
+    if(this.busy||this.video.readyState<2)return;
+    if(this.skip>0){this.skip--;return;}
+    this.busy=true;const t0=performance.now();
+    try{await this.hands.send({image:this.video});}
+    catch(e){
+      this.errCount++;this.lastErr=e.message||String(e);
+      console.warn('[hands] 推理异常:',this.lastErr);
+      if((this.errCount===3||this.errCount%30===0)&&typeof showBoot==='function')
+        showBoot('识别推理失败（'+this.errCount+' 次）：'+this.lastErr+'。模型已加载但无法处理视频帧。','warn',[
+          {label:'重试加载模型',onClick:retryModel},{label:'改用静态演示',onClick:()=>startDemo(true)}]);
+    }
+    const cost=performance.now()-t0;
+    this.detectCost=this.detectCost*.85+cost*.15;
+    this.skip=this.detectCost>60?(this.detectCost>110?3:1):0;
+    this.busy=false;
+    const now=performance.now();
+    // 看门狗：进入 ready 后 5 秒仍 0 次回调 = 引擎卡死，显式给出重试入口
+    if(!this.wdFired&&this.resultFrames===0&&this.startedAt&&now-this.startedAt>5000){
+      this.wdFired=true;
+      if(typeof showBoot==='function')
+        showBoot('识别引擎 5 秒内没有返回任何结果，可能卡在首帧推理。摄像头保持开启，可重试。','warn',[
+          {label:'重试加载模型',onClick:retryModel},{label:'重新连接摄像头',onClick:()=>{stopStream();bootStart();}}]);
+    }
+    // 每 1.2s 抽一帧 16×12 缩略图算平均亮度，开销可忽略
+    if(now-this.lumT>1200){this.lumT=now;this.lum=this._luminance();}
+    this.fpsN++;
+    if(now-this.fpsT>1000){this.fps=Math.round(this.fpsN*1000/(now-this.fpsT));this.fpsN=0;this.fpsT=now;}
+  };
+  _luminance(){
+    if(!this.lumC){this.lumC=document.createElement('canvas');this.lumC.width=16;this.lumC.height=12;}
+    const c=this.lumC.getContext('2d',{willReadFrequently:true});
+    try{c.drawImage(this.video,0,0,16,12);}catch(e){return -1;}
+    const d=c.getImageData(0,0,16,12).data;
+    let s=0;for(let i=0;i<d.length;i+=4)s+=d[i]*.299+d[i+1]*.587+d[i+2]*.114;
+    return s/(d.length/4);
+  }
+  _onResults(r){
+    const hands=(r.multiHandLandmarks||[]).slice(0,2);
+    this.resultFrames++;
+    this._draw(hands);
+    const now=performance.now();
+    if(hands.length)this.lastHandAt=now;
+    // 平滑滤波（EMA）
+    for(let h=0;h<hands.length;h++){
+      if(!this.smooth[h].length)this.smooth[h]=hands[h].map(p=>({x:p.x,y:p.y,z:p.z||0}));
+      else hands[h].forEach((p,i)=>{
+        const s=this.smooth[h][i],a=.45;
+        s.x=s.x*(1-a)+p.x*a;s.y=s.y*(1-a)+p.y*a;s.z=s.z*(1-a)+(p.z||0)*a;
+      });
+    }
+    if(this.smooth.length>hands.length)this.smooth.length=hands.length;
+    const lm=this.smooth.map(h=>h.map(p=>({x:p.x,y:p.y,z:p.z})));
+    const out={hands:lm.length,gestures:[],points:[],lum:this.lum};
+    lm.forEach((h,i)=>{
+      const mid=h[9]||h[0];
+      const world=toWorld(1-mid.x,mid.y,0); // 预览镜像
+      const tip=toWorld(1-h[8].x,h[8].y,0);
+      out.points.push({world,tip});
+      out.gestures.push(classify(h));
+    });
+    this.cb(out,now);
+  }
+  _draw(hands){
+    const c=this.lctx,w=this.lc.width,h=this.lc.height;
+    c.clearRect(0,0,w,h);if(!this.showLm)return;
+    c.strokeStyle='rgba(184,228,255,.85)';c.lineWidth=1.5;
+    hands.forEach(lms=>{
+      CONNECTIONS.forEach(([a,b])=>{c.beginPath();
+        c.moveTo((1-lms[a].x)*w,lms[a].y*h);c.lineTo((1-lms[b].x)*w,lms[b].y*h);c.stroke();});
+      lms.forEach(p=>{c.beginPath();c.arc((1-p.x)*w,p.y*h,2,0,TAU);c.fillStyle='#FFD700';c.fill();});
+    });
+  }
+}
+
+/* ============================================================
+   6. 主流程：手势 → 特效映射、蓄力、双手大招、静态演示
+   ============================================================ */
+let gest=null,stream=null,demo=false,lastUi=0;
+let chargeState={active:false,start:0,val:0,pos:null};
+let energy={active:false,val:0,pos:null};
+let prevGest=['none','none'],prevTwo=0;
+
+function setFx(name){$('sFx').textContent=name;}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);
+  e._t=setTimeout(()=>e.classList.remove('show'),1400);}
+
+/* 摄像头预览内的状态引导：把「未检测到手」变成可操作的摆手提示 */
+function setCamHint(state,note){
+  const h=$('camHint'),f=$('camFrame');
+  const long=state==='nohand'&&!!gest&&(performance.now()-gest.lastHandAt>5000);
+  // 每帧都会调用：加状态 key 缓存，避免反复重排 DOM
+  const key=state+'|'+(note||'')+'|'+(long?1:0);
+  if(setCamHint._key===key)return;
+  setCamHint._key=key;
+  if(state==='ok'||state==='off'){h.hidden=true;f.hidden=true;f.classList.remove('alert');return;}
+  h.hidden=false;
+  f.hidden=state!=='nohand';
+  const t=h.querySelector('.ch-title'),b=h.querySelector('.ch-body');
+  h.classList.remove('dark');
+  if(state==='loading'){
+    t.textContent='模型加载中…';
+    b.innerHTML='摄像头已开启，首次加载约 10–40 秒<br>请稍候，不要刷新页面';
+    f.classList.remove('alert');
+  }else if(state==='error'){
+    t.textContent='模型未就绪';
+    b.innerHTML='摄像头保持开启，点上方「重试加载模型」<br>或改用静态演示';
+    f.classList.remove('alert');
+  }else{
+    t.textContent='未检测到手';
+    b.innerHTML='五指张开、掌心正对镜头<br>整只手放进虚线框 · '+(note||'距镜头 30–60cm');
+    if(note)h.classList.add('dark');
+    f.classList.toggle('alert',long);
+    const tip=f.querySelector('.frameTip');
+    if(tip)tip.textContent=long?'预览里能看到手吗？':'手放这里 · 完整入框';
+  }
+}
+function setDetectText(text,cls){const d=$('sDetect');d.textContent=text;d.className='val'+(cls?' '+cls:'');}
+
+function handleHands(o,now){
+  const gs=o.gestures,pts=o.points;
+  const dark=o.lum>=0&&o.lum<52;   // 画面过暗是漏检最常见原因
+  if(o.hands){
+    setDetectText(o.hands===2?'双手 '+gs.join('/'):gs[0],'ok');
+    setCamHint('ok');
+  }else{
+    setDetectText('未检测到手','missing');
+    setCamHint('nohand',dark?'光线偏暗，请补光':null);
+  }
+  if(!o.hands){
+    if(chargeState.active)releaseWreath();
+    if(energy.active)releaseMega();
+    prevGest=['none','none'];return;
+  }
+  const g0=gs[0],p0=pts[0];
+  const nowFire=now-lastFire>260;
+
+  // 双手逻辑：靠近蓄力能量球 / 拉开大招
+  if(o.hands===2){
+    const p1=pts[1].world;
+    const d=p0.world.distanceTo(p1);
+    const mid=p0.world.clone().lerp(p1,.5);
+    FIELD.uniforms.uEnergyCenter.value.copy(mid);
+    if(d<2.6&&!energy.active){energy.active=true;energy.val=0;AUD.humStart();setFx('能量球蓄力');}
+    if(energy.active){
+      energy.val=clamp(energy.val+.02,0,1);
+      energy.pos=mid;FX.energyBall(mid,energy.val);AUD.humUpdate(energy.val*.7);
+      $('chargeFill').style.width=(energy.val*100)+'%';
+      $('chargeLabel').textContent='双掌合拢 · 能量聚集';$('chargeBox').hidden=false;
+      prevTwo=d;
+      if(d>4.2&&energy.val>.25){releaseMega();threeBurst(mid);}
+      return;
+    }
+  }else if(energy.active&&prevTwo){releaseMega();prevTwo=0;}
+
+  // 食指：点射 / 拖动 / 悬停蓄力
+  if(g0==='point'){
+    const p=p0.tip;
+    const moved=prevGest[0]==='point'&&prevP&&p.distanceTo(prevP)>.16;
+    if(chargeState.active){
+      if(moved){cancelCharge();FX.trail(p,C.GOLD);setFx('光子轨迹');}
+      else{
+        chargeState.val=clamp((now-chargeState.start)/2200,0,1);
+        chargeState.pos=p;FX.chargeOrb(p,chargeState.val);AUD.humUpdate(chargeState.val);
+        $('chargeFill').style.width=(chargeState.val*100)+'%';
+        $('chargeLabel').textContent='蓄力中 · 松开食指释放巨型花环';$('chargeBox').hidden=false;
+        setFx('花环蓄力 '+(chargeState.val*100|0)+'%');
+      }
+    }else if(moved&&nowFire){
+      FX.trail(p,C.GOLD);setFx('光子轨迹');lastFire=now;
+    }else if(nowFire){
+      FX.burst(p,C.RED,C.GOLD,420,3.0);AUD.whoosh();setFx('普通礼花');lastFire=now;
+    }
+    prevP=p.clone();
+    if(!chargeState.hoverSince)chargeState.hoverSince=now;
+    // 食指悬停稳定 620ms 后才进入蓄力，避免单点礼花被误判为蓄力
+    if(!chargeState.active&&!moved&&now-chargeState.hoverSince>620){
+      chargeState.active=true;chargeState.start=now;chargeState.val=0;AUD.humStart();
+    }
+  }else{
+    if(chargeState.active)releaseWreath();
+    chargeState.hoverSince=0;prevP=null;
+    if(g0==='open'){
+      // 张掌：持续连发金色星雨并跟随手掌，用独立节流；不能只在手势切换时发一批
+      if(prevGest[0]!=='open'){AUD.whoosh();lastRain=0;}
+      if(now-lastRain>90){FX.rain(p0.world,C.GOLD,12,2.2);lastRain=now;}
+      setFx('金色星雨 · 跟随手掌');
+    }else if(g0!==prevGest[0]&&nowFire){
+      const p=p0.world;
+      switch(g0){
+        case 'fist':FIELD.clearFireworks();setFx('清空烟花');break;
+        case 'two':FX.parentChild(p,false);AUD.boom(.8);setFx('双色子母烟花');break;
+        case 'scissors':FX.parentChild(p,true);AUD.boom(1);setFx('子母弹·二次雪花');break;
+        case 'palmUp':FX.meteor(C.ICE,22);AUD.chime();setFx('冰蓝流星雨');break;
+        case 'palmDown':for(let i=0;i<4;i++)FX.waterfall(p,C.GOLD,6);setFx('金色星光瀑布');break;
+      }
+      lastFire=now;
+    }
+  }
+  prevGest[0]=g0;
+  if(gs[1]&&gs[1]!==prevGest[1]&&nowFire){
+    const p1=pts[1].world;
+    if(gs[1]==='point'){FX.burst(p1,C.ICE,C.WHITE,360,2.8);AUD.whoosh();setFx('副手礼花');lastFire=now;}
+  }
+  prevGest[1]=gs[1]||'none';
+}
+let prevP=null,lastFire=0,lastRain=0;
+function cancelCharge(){chargeState.active=false;chargeState.hoverSince=0;AUD.humStop();$('chargeBox').hidden=true;}
+function releaseWreath(){
+  if(!chargeState.active)return;
+  const v=chargeState.val,pos=chargeState.pos||new THREE.Vector3(0,1,0);
+  chargeState.active=false;chargeState.hoverSince=0;AUD.humStop();$('chargeBox').hidden=true;
+  const layers=v>.72?4:(v>.42?3:2);
+  const scale=.85+v*1.05;
+  wreath=FX.spawnWreath({x:pos.x,y:2.2,z:pos.z},layers,scale);
+  AUD.whoosh();setFx('巨型花环烟花 ×'+layers);toast('巨型花环 · '+layers+' 层');
+}
+function releaseMega(){
+  if(!energy.active)return;
+  energy.active=false;AUD.humStop();$('chargeBox').hidden=true;
+  const pts=[new THREE.Vector3(-3.4,1.2,0),new THREE.Vector3(0,2.2,0),new THREE.Vector3(3.4,1.2,0),
+    new THREE.Vector3(-1.8,-.4,0),new THREE.Vector3(1.8,-.4,0)];
+  FX.mega(pts);setFx('全屏大招 · MERRY CHRISTMAS');toast('MERRY CHRISTMAS!');
+}
+function threeBurst(mid){FX.textBurst(mid);}
+
+/* 静态演示：无摄像头也可完整体验。
+   stopCamera 仅由「用户主动切换」传入 true；任何异常路径都不会再连带关闭摄像头 */
+function startDemo(stopCamera=false){
+  if(stopCamera)stopStream();
+  demo=true;$('modeBadge').textContent='静态演示模式';
+  $('camWrap').hidden=true;$('gate').hidden=true;$('panel').hidden=false;
+  setDetectText('静态演示','pending');setCamHint('off');
+  const acts=[
+    ()=>{FX.burst(new THREE.Vector3(rand(-3,3),rand(0,3),0),C.RED,C.GOLD);AUD.boom(.7);setFx('演示·礼花');},
+    ()=>{wreath=FX.spawnWreath(new THREE.Vector3(0,2,0),4,1.5);AUD.whoosh();setFx('演示·巨型花环');},
+    ()=>{FX.meteor(C.ICE,26);AUD.chime();setFx('演示·流星雨');},
+    ()=>{FX.rain(new THREE.Vector3(rand(-3,3),3,0),C.GOLD,32);setFx('演示·星雨');},
+    ()=>{FX.mega([new THREE.Vector3(-3,1,0),new THREE.Vector3(0,2,0),new THREE.Vector3(3,1,0)]);setFx('演示·大招');}
+  ];
+  clearInterval(startDemo._t);
+  setTimeout(()=>acts[1](),500);
+  startDemo._t=setInterval(()=>acts[Math.floor(Math.random()*acts.length)](),2600);
+}
+
+/* ============================================================
+   7. 主循环
+   ============================================================ */
+let last=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min((now-last)/1000,.06);last=now;
+  FIELD.update(now/1000);updateWreath(dt);
+  if(bloomOn)composer.render();else renderer.render(scene,camera);
+  if(now-lastUi>500){
+    lastUi=now;$('sCount').textContent=FIELD.activeCount();
+    const l=$('sLum');
+    if(gest&&gest.lum>=0){l.textContent=Math.round(gest.lum)+' / 255';l.className='val'+(gest.lum<52?' warnlow':'');}
+    else{l.textContent='—';l.className='val';}
+    if(gest){
+      $('sFps').textContent=gest.fps+' fps';
+      const inf=$('sInfer');
+      if(gest.errCount>0){inf.textContent='异常 '+gest.errCount+' 次';inf.className='val warnlow';}
+      else{inf.textContent=gest.resultFrames+' 帧';inf.className='val '+(gest.resultFrames>0?'ok':'pending');}
+    }
+  }
+}
+requestAnimationFrame(loop);
+
+/* ============================================================
+   8. UI 绑定
+   ============================================================ */
+const gate=$('gate'),errBox=$('err');
+const bootBar=$('bootBar'),bootText=$('bootText'),bootActions=$('bootActions');
+let bootState='idle',userStopping=false;
+
+function revealUI(){$('panel').hidden=false;gate.hidden=true;}
+function showBoot(text,kind,actions){
+  bootText.textContent=text;
+  bootBar.classList.remove('warn','ok');
+  if(kind)bootBar.classList.add(kind);
+  bootBar.hidden=false;
+  bootActions.replaceChildren();
+  (actions||[]).forEach(a=>{
+    const b=document.createElement('button');b.textContent=a.label;b.onclick=a.onClick;
+    bootActions.appendChild(b);
+  });
+}
+function hideBoot(){bootBar.hidden=true;bootActions.replaceChildren();}
+
+/* 唯一允许关闭摄像头的地方：用户主动切演示，或主动重连时替换旧流。
+   异常路径、模型失败、加载超时一律不调用它 */
+function stopStream(){
+  if(!stream)return;
+  userStopping=true;
+  const s=stream;stream=null;
+  s.getTracks().forEach(t=>{try{t.stop();}catch(e){}});
+  $('cam').srcObject=null;$('camWrap').hidden=true;
+  if(gest){gest.stop();gest=null;}
+  setTimeout(()=>{userStopping=false;},0);
+}
+
+/* 外部/系统把轨道停掉时（被其它应用占用、系统回收）给出可见原因与恢复入口 */
+function watchStream(s){
+  s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{
+    if(userStopping||stream!==s)return;
+    stream=null;
+    if(gest){gest.stop();gest=null;}
+    bootState='idle';
+    $('modeBadge').textContent='摄像头已断开';setFx('等待重连');
+    setDetectText('摄像头已断开','pending');setCamHint('off');
+    showBoot('摄像头已断开（可能被其它应用占用或被系统回收），可以重新连接。','warn',[
+      {label:'重新连接摄像头',onClick:bootStart},
+      {label:'改用静态演示',onClick:()=>{startDemo(false);hideBoot();}}
+    ]);
+  },{once:true}));
+}
+
+/* hands.js 按「同源 vendor → CDN」顺序动态加载。
+   本地源不加 crossOrigin（同源无需 CORS，也避免 file:// 下被拒）；
+   每个源独立 12 秒超时，全部失败才报错并给出可操作指引。 */
+async function ensureHandsScript(){
+  if(window.Hands)return;
+  for(const base of HANDS_BASES){
+    await new Promise(res=>{
+      const s=document.createElement('script');
+      s.src=base+'hands.js';
+      if(/^https?:/.test(base))s.crossOrigin='anonymous';
+      let done=false,to=0;
+      const fin=()=>{if(done)return;done=true;clearTimeout(to);res();};
+      s.onload=fin;s.onerror=fin;
+      to=setTimeout(fin,12000);
+      document.head.appendChild(s);
+    });
+    if(window.Hands)return;
+  }
+  throw new Error('MediaPipe Hands 脚本不可达（已尝试 '+HANDS_BASES.length+' 个资源源）。'
+    +'请把 vendor 目录放到本页面同级，并通过 localhost 或 HTTPS 打开。');
+}
+
+function withTimeout(p,ms,label){
+  return new Promise((res,rej)=>{
+    const t=setTimeout(()=>rej(new Error(label)),ms);
+    p.then(v=>{clearTimeout(t);res(v);},e=>{clearTimeout(t);rej(e);});
+  });
+}
+
+/* 连接摄像头：getUserMedia 必须在用户点击的同步调用栈内发起，拿到流后立刻显示预览 */
+async function connectCamera(){
+  if(!navigator.mediaDevices?.getUserMedia)
+    throw new Error('当前环境不支持摄像头（需 localhost 或 HTTPS）');
+  const s=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+  if(stream&&stream!==s)stopStream();
+  stream=s;
+  const v=$('cam');v.srcObject=s;
+  try{await v.play();}catch(e){console.warn('[video] play:',e.message);}
+  $('camWrap').hidden=false;
+  watchStream(s);
+  return s;
+}
+
+/* 启动：摄像头与模型彻底解耦。
+   摄像头一旦打开，模型加载失败 / 超时都不会关闭它，且原因常驻可见、可重试 */
+async function bootStart(){
+  if(bootState==='connecting'||bootState==='loading')return;
+  clearInterval(startDemo._t);demo=false;
+  bootState='connecting';
+  AUD.init();AUD.resume();AUD.startBgm();
+  errBox.textContent='正在连接摄像头…';
+  showBoot('正在连接摄像头…',null);
+  let s;
+  try{
+    s=await connectCamera();
+  }catch(e){
+    bootState='idle';
+    const msg='摄像头不可用：'+e.message;
+    errBox.textContent=msg+'（可先用静态演示）';
+    $('modeBadge').textContent='摄像头未连接';
+    startDemo(false);                       // 无流可关，自动进入演示兜底
+    showBoot(msg+' 已切换静态演示，可随时重新连接。','warn',[
+      {label:'重试连接摄像头',onClick:bootStart},
+      {label:'保持静态演示',onClick:hideBoot}
+    ]);
+    return;
+  }
+  // 摄像头已开：后续任何失败都不再 stop 这条流
+  bootState='loading';
+  revealUI();
+  $('modeBadge').textContent='摄像头已连接 · 模型加载中';setFx('等待手势');
+  setDetectText('模型加载中…','pending');setCamHint('loading');
+  showBoot(window.__LOCAL_ASSETS__
+    ?'摄像头已连接，正在从本地 vendor 加载手势模型（通常 1–3 秒）…'
+    :'摄像头已连接，正在从 CDN 加载手势模型（首次约 10–40 秒）…',null,[
+    {label:'改用静态演示',onClick:()=>startDemo(true)}
+  ]);
+  try{
+    await ensureHandsScript();
+    gest=new GestureDetector($('cam'),$('lm'),handleHands);
+    await withTimeout(gest.init(),45000,'模型加载超时，可点「重试加载模型」');
+    await gest.start(s);
+    bootState='ready';
+    $('modeBadge').textContent='手势追踪中';setFx('等待手势');
+    showBoot('手势追踪已就绪，可以用手势放烟花了','ok');
+    setTimeout(()=>{if(bootState==='ready')hideBoot();},2400);
+  }catch(e){
+    bootState='model-failed';
+    if(gest){gest.stop();}
+    $('modeBadge').textContent='摄像头已连接 · 模型未就绪';setFx('模型未就绪');
+    setDetectText('模型未就绪','pending');setCamHint('error');
+    const diag=await diagnoseVendorAssets();
+    showBoot('手势模型加载失败：'+e.message+'。'+(diag?diag+'。':'')+'摄像头保持开启，可重试或改用静态演示。','warn',[
+      {label:'重试加载模型',onClick:retryModel},
+      {label:'重新连接摄像头',onClick:()=>{stopStream();bootStart();}},
+      {label:'改用静态演示',onClick:()=>startDemo(true)}
+    ]);
+  }
+}
+
+/* 模型重试：复用单例下载 promise，成功后直接接回仍存活的摄像头流 */
+async function retryModel(){
+  if(!stream){bootStart();return;}
+  if(bootState==='loading')return;
+  bootState='loading';
+  showBoot('正在重新加载手势模型…',null);
+  try{
+    await ensureHandsScript();
+    if(!gest)gest=new GestureDetector($('cam'),$('lm'),handleHands);
+    await withTimeout(gest.init(),45000,'模型加载超时，可点「重试加载模型」');
+    await gest.start(stream);
+    bootState='ready';
+    $('modeBadge').textContent='手势追踪中';setFx('等待手势');
+    showBoot('手势追踪已就绪','ok');
+    setTimeout(()=>{if(bootState==='ready')hideBoot();},2400);
+  }catch(e){
+    bootState='model-failed';
+    setCamHint('error');
+    const diag=await diagnoseVendorAssets();
+    showBoot('仍无法加载手势模型：'+e.message+'。'+(diag?diag+'。':''),'warn',[
+      {label:'再试一次',onClick:retryModel},
+      {label:'重新连接摄像头',onClick:()=>{stopStream();bootStart();}},
+      {label:'改用静态演示',onClick:()=>startDemo(true)}
+    ]);
+  }
+}
+
+$('btnStart').addEventListener('click',bootStart);
+$('btnDemo').addEventListener('click',()=>{AUD.init();AUD.resume();AUD.startBgm();startDemo(true);});
+$('bBloom').onclick=e=>{bloomOn=!bloomOn;e.target.classList.toggle('on',bloomOn);e.target.textContent=bloomOn?'辉光 开':'辉光 关';};
+$('rThreshold').oninput=e=>{bloom.threshold=+e.target.value;$('vThreshold').textContent=(+e.target.value).toFixed(2);};
+$('rMax').oninput=e=>{const v=+e.target.value;$('vMax').textContent=v;
+  // 粒子上限下调：直接缩小可见绘制范围（旧粒子优先被覆盖）
+  FIELD.geo.setDrawRange(0,v);};
+$('bSnow').onclick=e=>{const on=!e.target.classList.contains('on');e.target.classList.toggle('on',on);
+  FIELD.uniforms.uSnowOn.value=on?1:0;e.target.textContent=on?'雪花 开':'雪花 关';};
+$('bLm').onclick=e=>{const on=!e.target.classList.contains('on');e.target.classList.toggle('on',on);
+  if(gest)gest.showLm=on;e.target.textContent=on?'关键点 开':'关键点 关';};
+$('bSfx').onclick=e=>{const on=!e.target.classList.contains('on');e.target.classList.toggle('on',on);
+  AUD.setSfx(on);e.target.textContent=on?'音效 开':'音效 关';};
+$('dBgm').onclick=e=>{const on=!e.target.classList.contains('on');e.target.classList.toggle('on',on);
+  AUD.setBgm(on);e.target.textContent=on?'BGM 开':'BGM 关';};
+$('bFull').onclick=()=>{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();};
+$('bReset').onclick=()=>{FIELD.reset();wreath=null;cancelCharge();if(energy.active)releaseMega();setFx('已重置');};
+$('bDemo').onclick=()=>{hideBoot();startDemo(true);};
+$('bReconnect').onclick=()=>{hideBoot();bootStart();};
+addEventListener('error',e=>console.warn('[global]',e.message));
+</script>
+</body>
+</html>
